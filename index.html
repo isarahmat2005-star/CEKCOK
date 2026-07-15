@@ -269,23 +269,23 @@
             
             <div id="tabContent">
                 <div class="input-group">
-                    <label>Folder Sumber A (Master File)</label>
+                    <label>FOLDER A</label>
                     <div class="explorer-bar">
-                        <div id="pathA" class="path-display">Pilih folder sumber A...</div>
+                        <div id="pathA" class="path-display">Pilih folder A...</div>
                         <button class="btn-browse lock-target" onclick="selectFolderA()">BROWSE</button>
                     </div>
                 </div>
                 <div class="input-group">
-                    <label>Folder Pembanding B</label>
+                    <label>FOLDER B</label>
                     <div class="explorer-bar">
-                        <div id="pathB" class="path-display">Pilih folder pembanding B...</div>
+                        <div id="pathB" class="path-display">Pilih folder B...</div>
                         <button class="btn-browse lock-target" onclick="selectFolderB()">BROWSE</button>
                     </div>
                 </div>
                 <div class="input-group">
-                    <label>Folder Target (Tujuan Salin File Berbeda)</label>
+                    <label>FOLDER TARGET</label>
                     <div class="explorer-bar">
-                        <div id="pathTarget" class="path-display">Pilih folder target penampungan...</div>
+                        <div id="pathTarget" class="path-display">Pilih folder target...</div>
                         <button class="btn-browse lock-target" onclick="selectFolderTarget()">BROWSE</button>
                     </div>
                 </div>
@@ -304,7 +304,7 @@
                     <button onclick="clearLogs()" class="btn-mode">CLEAR LOGS</button>
                 </div>
             </div>
-            <div id="logPanel" class="log-panel"><div class="log-entry">System ready... Sambungkan Folder A, B, & Target.</div></div>
+            <div id="logPanel" class="log-panel"><div class="log-entry">System ready... Sambungkan FOLDER A, FOLDER B, & FOLDER TARGET.</div></div>
         </div>
     </div>
 
@@ -334,27 +334,27 @@
         try { 
             folderAHandle = await window.showDirectoryPicker({ mode: 'readwrite' }); 
             document.getElementById('pathA').innerText = folderAHandle.name; 
-            addLog(`Folder A Terhubung: ${folderAHandle.name}`); 
+            addLog(`FOLDER A Terhubung: ${folderAHandle.name}`); 
             validateStar(); 
-        } catch (e) { addLog("Pemilihan Folder A dibatalkan."); } 
+        } catch (e) { addLog("Pemilihan FOLDER A dibatalkan."); } 
     }
 
     async function selectFolderB() { 
         try { 
             folderBHandle = await window.showDirectoryPicker({ mode: 'readwrite' }); 
             document.getElementById('pathB').innerText = folderBHandle.name; 
-            addLog(`Folder B Terhubung: ${folderBHandle.name}`); 
+            addLog(`FOLDER B Terhubung: ${folderBHandle.name}`); 
             validateStar(); 
-        } catch (e) { addLog("Pemilihan Folder B dibatalkan."); } 
+        } catch (e) { addLog("Pemilihan FOLDER B dibatalkan."); } 
     }
 
     async function selectFolderTarget() { 
         try { 
             folderTargetHandle = await window.showDirectoryPicker({ mode: 'readwrite' }); 
             document.getElementById('pathTarget').innerText = folderTargetHandle.name; 
-            addLog(`Folder Target Terhubung: ${folderTargetHandle.name}`); 
+            addLog(`FOLDER TARGET Terhubung: ${folderTargetHandle.name}`); 
             validateStar(); 
-        } catch (e) { addLog("Pemilihan Folder Target dibatalkan."); } 
+        } catch (e) { addLog("Pemilihan FOLDER TARGET dibatalkan."); } 
     }
 
     function addLog(m) { const p = document.getElementById('logPanel'); const t = new Date().toLocaleTimeString(); p.innerHTML += `<div class="log-entry"><span>[${t}]</span> ${m}</div>`; p.scrollTop = p.scrollHeight; }
@@ -368,34 +368,45 @@
         setLockUI(true); 
         document.getElementById('btnPause').disabled = false; 
         document.getElementById('btnStop').disabled = false;
-        addLog("--- PROSES PENCOCOKAN DIMULAI ---");
+        addLog("--- PROSES PENCOCOKAN DUA ARAH DIMULAI ---");
         
         let copiedCount = 0;
-        let totalScanned = 0;
-        const bNamesRegistry = new Set();
+        const registryA = new Map();
+        const registryB = new Map();
 
         try {
-            addLog("Memindai daftar nama file di Folder B...");
+            // 1. Pindai Folder A
+            addLog("Memindai data di FOLDER A...");
+            for await (const entry of folderAHandle.values()) {
+                if (entry.kind === 'file') {
+                    const lastDot = entry.name.lastIndexOf('.');
+                    const baseKey = lastDot !== -1 ? entry.name.substring(0, lastDot).toLowerCase() : entry.name.toLowerCase();
+                    if (!registryA.has(baseKey)) registryA.set(baseKey, []);
+                    registryA.get(baseKey).push(entry);
+                }
+            }
+            addLog(`Selesai memindai FOLDER A. Menemukan ${registryA.size} nama unik.`);
+
+            // 2. Pindai Folder B
+            addLog("Memindai data di FOLDER B...");
             for await (const entry of folderBHandle.values()) {
                 if (entry.kind === 'file') {
                     const lastDot = entry.name.lastIndexOf('.');
-                    const nameKey = lastDot !== -1 ? entry.name.substring(0, lastDot).toLowerCase() : entry.name.toLowerCase();
-                    bNamesRegistry.add(nameKey);
+                    const baseKey = lastDot !== -1 ? entry.name.substring(0, lastDot).toLowerCase() : entry.name.toLowerCase();
+                    if (!registryB.has(baseKey)) registryB.set(baseKey, []);
+                    registryB.get(baseKey).push(entry);
                 }
             }
-            addLog(`Selesai memindai Folder B. Terdaftar ${bNamesRegistry.size} nama unik.`);
+            addLog(`Selesai memindai FOLDER B. Menemukan ${registryB.size} nama unik.`);
 
-            addLog("Mengecek kesamaan nama file pada Folder A...");
-            for await (const entry of folderAHandle.values()) {
+            // 3. Eksekusi Pengecekan A -> B
+            addLog("Memeriksa file FOLDER A yang tidak ada di FOLDER B...");
+            for (const [key, entries] of registryA.entries()) {
                 if(isStopped) break;
                 while(isPaused) await new Promise(r => setTimeout(r, 500));
 
-                if (entry.kind === 'file') {
-                    totalScanned++;
-                    const lastDot = entry.name.lastIndexOf('.');
-                    const nameKey = lastDot !== -1 ? entry.name.substring(0, lastDot).toLowerCase() : entry.name.toLowerCase();
-
-                    if (!bNamesRegistry.has(nameKey)) {
+                if (!registryB.has(key)) {
+                    for (const entry of entries) {
                         try {
                             const file = await entry.getFile();
                             const newFileHandle = await folderTargetHandle.getFileHandle(entry.name, { create: true });
@@ -406,18 +417,45 @@
                             await writable.close();
 
                             copiedCount++;
-                            addLog(`[SALIN] Berbeda (Tidak ada di B): ${entry.name}`);
+                            addLog(`[SALIN dari A] Unik: ${entry.name}`);
                         } catch (err) {
-                            addLog(`Gagal menyalin ${entry.name}: ${err.message}`);
+                            addLog(`Gagal menyalin ${entry.name} dari A: ${err.message}`);
                         }
                     }
                 }
             }
+
+            // 4. Eksekusi Pengecekan B -> A
+            addLog("Memeriksa file FOLDER B yang tidak ada di FOLDER A...");
+            for (const [key, entries] of registryB.entries()) {
+                if(isStopped) break;
+                while(isPaused) await new Promise(r => setTimeout(r, 500));
+
+                if (!registryA.has(key)) {
+                    for (const entry of entries) {
+                        try {
+                            const file = await entry.getFile();
+                            const newFileHandle = await folderTargetHandle.getFileHandle(entry.name, { create: true });
+                            const writable = await newFileHandle.createWritable();
+                            const fileData = await file.arrayBuffer();
+                            
+                            await writable.write(fileData);
+                            await writable.close();
+
+                            copiedCount++;
+                            addLog(`[SALIN dari B] Unik: ${entry.name}`);
+                        } catch (err) {
+                            addLog(`Gagal menyalin ${entry.name} dari B: ${err.message}`);
+                        }
+                    }
+                }
+            }
+
         } catch (error) {
             addLog(`Error saat memproses data: ${error.message}`);
         }
 
-        if(!isStopped) addLog(`--- PROSES SELESAI --- Total file di A: ${totalScanned} | Berhasil disalin: ${copiedCount}`);
+        if(!isStopped) addLog(`--- PROSES SELESAI --- Total file unik berhasil disalin: ${copiedCount}`);
         setLockUI(false); 
         document.getElementById('btnPause').disabled = true; 
         document.getElementById('btnStop').disabled = true;
